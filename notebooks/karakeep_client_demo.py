@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Demo script for KarakeepClient usage.
 
 This script demonstrates how to use the KarakeepClient to interact with the Karakeep API.

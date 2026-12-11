@@ -108,6 +108,7 @@ ignore = [
   "D101",  # public class docstring
   "D104",  # package docstring
   "D105",  # magic (dunder) method docstring
+  "D107",  # __init__ docstring; google convention documents constructor args in the class docstring
 
   # --- size limits; C90 below already bounds complexity, and counting
   #     arguments or branches on top of it only rewards artificial splitting
@@ -138,7 +139,7 @@ unfixable = ["B"]
 ".ci/*" = ["D"]
 "__init__.py" = ["F401", "F403", "F405"]  # re-exports and namespace flattening
 "docs/*" = ["D"]
-"notebooks/*" = ["B018", "D", "S", "F704", "PLE1142"]
+"notebooks/*" = ["ASYNC240", "B018", "D", "S", "F704", "PLE1142"]
 "**/tests/*" = ["D", "S101", "S301"]
 
 # --- ruff plugins --------------------

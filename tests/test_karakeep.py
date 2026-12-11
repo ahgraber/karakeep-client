@@ -448,9 +448,7 @@ async def test_add_bookmark_tags_with_attached_by(client: KarakeepClient):
     mock_response = {"attached": ["tag1"]}
 
     with patch.object(client, "_call", return_value=mock_response) as mock_call:
-        await client.add_bookmark_tags(
-            bookmark_id, tag_ids=["tag1"], tag_names=["python"], attached_by="ai"
-        )
+        await client.add_bookmark_tags(bookmark_id, tag_ids=["tag1"], tag_names=["python"], attached_by="ai")
 
     mock_call.assert_called_once_with(
         "POST",
@@ -479,9 +477,7 @@ async def test_delete_bookmark_tags_with_attached_by(client: KarakeepClient):
 async def test_create_bookmark_with_source(client: KarakeepClient, sample_bookmark_data):
     """source is forwarded to the API when provided."""
     with patch.object(client, "_call", return_value=sample_bookmark_data) as mock_call:
-        await client.create_bookmark(
-            bookmark_type="link", url="https://example.com", source="import"
-        )
+        await client.create_bookmark(bookmark_type="link", url="https://example.com", source="import")
 
     mock_call.assert_called_once_with(
         "POST",
@@ -504,7 +500,7 @@ async def test_add_bookmark_tags_validation_invalid_type(client: KarakeepClient)
     # Arrange & Act & Assert
     with pytest.raises(ValueError, match="'tag_ids' must be a list"):
         # Use type: ignore to test runtime validation
-        await client.add_bookmark_tags("bookmark1", tag_ids="not_a_list")  # type: ignore
+        await client.add_bookmark_tags("bookmark1", tag_ids="not_a_list")  # type: ignore[arg-type]
 
 
 def test_create_reuses_existing_client_instance(client: KarakeepClient):
@@ -627,7 +623,7 @@ def test_close_runs_async_close_when_no_running_loop(client: KarakeepClient):
 
 
 @pytest.mark.parametrize(
-    "content_data,expected_url",
+    ("content_data", "expected_url"),
     [
         # link content -> returns url
         (
@@ -646,7 +642,12 @@ def test_close_runs_async_close_when_no_running_loop(client: KarakeepClient):
         ),
         # asset content with sourceUrl -> returns sourceUrl
         (
-            {"type": "asset", "assetType": "pdf", "assetId": "pdf123", "sourceUrl": "https://example.com/asset-source"},
+            {
+                "type": "asset",
+                "assetType": "pdf",
+                "assetId": "pdf123",
+                "sourceUrl": "https://example.com/asset-source",
+            },
             "https://example.com/asset-source",
         ),
         # asset content without sourceUrl -> returns None
@@ -732,7 +733,7 @@ async def test_get_bookmark_id_by_url_normalization(client: KarakeepClient):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "search_url,stored_url",
+    ("search_url", "stored_url"),
     [
         # trailing slash normalization (existing case, repeated for completeness)
         ("https://example.com", "https://example.com/"),
@@ -745,9 +746,7 @@ async def test_get_bookmark_id_by_url_normalization(client: KarakeepClient):
     ],
     ids=["trailing-slash", "query-string", "fragment", "path-trailing-slash"],
 )
-async def test_get_bookmark_id_by_url_normalization_shapes(
-    client: KarakeepClient, search_url, stored_url
-):
+async def test_get_bookmark_id_by_url_normalization_shapes(client: KarakeepClient, search_url, stored_url):
     """Test that get_bookmark_id_by_url matches across normalization-equivalent URLs."""
     search_response = {
         "bookmarks": [
@@ -890,7 +889,7 @@ async def test_get_bookmark_id_by_url_empty_url_returns_none(client: KarakeepCli
 
 
 @pytest.mark.parametrize(
-    "bookmark_type,required_params,expected_error",
+    ("bookmark_type", "required_params", "expected_error"),
     [
         ("link", {}, "Argument 'url' is required"),
         ("text", {}, "Argument 'text' is required"),
@@ -909,7 +908,7 @@ async def test_create_bookmark_validation_errors(
 
 
 @pytest.mark.parametrize(
-    "limit,should_raise",
+    ("limit", "should_raise"),
     [
         (99, False),
         (100, False),
@@ -977,7 +976,7 @@ class TestURLValidation:
     """Test URL validation functionality."""
 
     @pytest.mark.parametrize(
-        "input_url,expected_output",
+        ("input_url", "expected_output"),
         [
             # trailing slash added by HttpUrl normalization
             ("https://example.com", "https://example.com/"),
@@ -999,7 +998,7 @@ class TestURLValidation:
         assert result == expected_output
 
     @pytest.mark.parametrize(
-        "input_url,expected_output",
+        ("input_url", "expected_output"),
         [
             # default port stripped by HttpUrl normalization
             ("https://example.com:443/path", "https://example.com/path"),
@@ -1029,7 +1028,7 @@ class TestURLValidation:
         assert result == expected_output
 
     @pytest.mark.parametrize(
-        "url,expected",
+        ("url", "expected"),
         [
             # Passes basic regex but has no valid TLD — rejected at regex layer
             ("http://localhost/path", ValueError("URL does not match expected url regex")),
@@ -1055,7 +1054,7 @@ class TestURLValidation:
             assert result == expected
 
     @pytest.mark.parametrize(
-        "invalid_url,expected_error",
+        ("invalid_url", "expected_error"),
         [
             ("", "URL cannot be empty"),
             ("   ", "URL cannot be empty"),

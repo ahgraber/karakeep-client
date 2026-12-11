@@ -11,9 +11,10 @@ import re
 from typing import Any, Literal
 from urllib.parse import urljoin
 
-import httpx2
 from pydantic import HttpUrl
 import validators
+
+import httpx2
 
 from .models import (
     Asset,
@@ -487,9 +488,9 @@ class KarakeepClient:
         """
         if bookmark_type == "link" and url is None:
             raise ValueError("Argument 'url' is required when bookmark_type is 'link'.")
-        elif bookmark_type == "text" and text is None:
+        if bookmark_type == "text" and text is None:
             raise ValueError("Argument 'text' is required when bookmark_type is 'text'.")
-        elif bookmark_type == "asset":
+        if bookmark_type == "asset":
             if asset_type is None:
                 raise ValueError("Argument 'asset_type' ('image' or 'pdf') is required when bookmark_type is 'asset'.")
             if asset_id is None:
@@ -648,7 +649,6 @@ class KarakeepClient:
         """
         endpoint = f"bookmarks/{bookmark_id}"
         await self._call("DELETE", endpoint)
-        return None
 
     async def update_bookmark(
         self,
@@ -852,7 +852,6 @@ class KarakeepClient:
 
         endpoint = f"bookmarks/{bookmark_id}/assets/{asset_id}"
         await self._call("PUT", endpoint, data=new_asset_data)
-        return None
 
     async def delete_bookmark_asset(self, bookmark_id: str, asset_id: str) -> None:
         """Detach an asset from a bookmark. Corresponds to DELETE /bookmarks/{bookmarkId}/assets/{assetId}.
@@ -869,7 +868,6 @@ class KarakeepClient:
         """
         endpoint = f"bookmarks/{bookmark_id}/assets/{asset_id}"
         await self._call("DELETE", endpoint)
-        return None
 
     async def upload_new_asset(
         self,
@@ -889,7 +887,7 @@ class KarakeepClient:
         """
         import mimetypes
 
-        if not os.path.isfile(file_path):
+        if not await asyncio.to_thread(os.path.isfile, file_path):
             raise FileNotFoundError(f"File not found: {file_path}")
 
         file_name = os.path.basename(file_path)
@@ -901,12 +899,12 @@ class KarakeepClient:
             logger.debug("Uploading asset: %s (filename: %s, type: %s)", file_path, file_name, mime_type)
 
         try:
-            with open(file_path, "rb") as f:
-                file_content = f.read()
-            files = {"file": (file_name, file_content, mime_type)}
-            response_data = await self._call("POST", "assets", files=files)
-        except IOError as e:
+            file_content = await asyncio.to_thread(_read_file_bytes, file_path)
+        except OSError as e:
             raise APIError(f"Failed to read file {file_path}: {e}") from e
+
+        files = {"file": (file_name, file_content, mime_type)}
+        response_data = await self._call("POST", "assets", files=files)
 
         try:
             return Asset.model_validate(response_data)
@@ -947,14 +945,19 @@ class KarakeepClient:
             if self.verbose:
                 logger.debug("Retrieved asset %s: %d bytes", asset_id, len(response_data))
             return response_data
-        elif response_data is None or response_data == {}:
+        if response_data is None or response_data == {}:
             if self.verbose:
                 logger.debug("Retrieved empty asset %s", asset_id)
             return b""
-        else:
-            error_msg = f"Expected bytes from asset endpoint for asset {asset_id}, got {type(response_data).__name__}"
-            logger.error(error_msg)
-            raise APIError(error_msg)
+        error_msg = f"Expected bytes from asset endpoint for asset {asset_id}, got {type(response_data).__name__}"
+        logger.error(error_msg)
+        raise APIError(error_msg)
+
+
+def _read_file_bytes(file_path: str) -> bytes:
+    """Read a file's full contents; run via `asyncio.to_thread` so disk I/O does not block the event loop."""
+    with open(file_path, "rb") as f:
+        return f.read()
 
 
 def extract_url_from_bookmark(bookmark: Bookmark, verbose: bool = False) -> str | None:
@@ -971,16 +974,15 @@ def extract_url_from_bookmark(bookmark: Bookmark, verbose: bool = False) -> str 
     content = bookmark.content
     if content.type == "link":
         return content.url
-    elif content.type in ("asset", "text"):
+    if content.type in ("asset", "text"):
         return getattr(content, "source_url", None)
-    else:
-        return None
+    return None
 
 
 async def get_all_urls(
     api_key: str | None = None,
     base_url: str | None = None,
-    timeout: float = 30.0,
+    timeout: float = 30.0,  # noqa: ASYNC109  # per-request HTTP timeout passed to the client, not a deadline
 ) -> set[str]:
     """Get URLs of all bookmarks in Karakeep.
 

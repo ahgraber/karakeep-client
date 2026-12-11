@@ -292,7 +292,9 @@ class TestBookmarkAsset:
         assert asset.asset_type == "linkHtmlContent"
 
         # Test optional file name
-        with_file_name = BookmarkAsset.model_validate({"id": "test_asset_id", "assetType": "pdf", "fileName": "doc.pdf"})
+        with_file_name = BookmarkAsset.model_validate(
+            {"id": "test_asset_id", "assetType": "pdf", "fileName": "doc.pdf"}
+        )
         assert with_file_name.file_name == "doc.pdf"
 
         # Test round-trip with aliases

@@ -65,9 +65,7 @@ class ContentTypeLink(KarakeepBaseModel):
     html_content: str | None = Field(default=None, alias="htmlContent")
     content_asset_id: str | None = Field(default=None, alias="contentAssetId")
     pdf_asset_id: str | None = Field(default=None, alias="pdfAssetId")
-    crawl_status: Literal["success", "failure", "pending"] | None = Field(
-        default=None, alias="crawlStatus"
-    )
+    crawl_status: Literal["success", "failure", "pending"] | None = Field(default=None, alias="crawlStatus")
     crawled_at: str | None = Field(default=None, alias="crawledAt")
     author: str | None = None
     publisher: str | None = None
@@ -146,9 +144,7 @@ class BookmarkUpdateResponse(KarakeepBaseModel):
     favourited: bool
     source: Literal["api", "web", "cli", "mobile", "extension", "singlefile", "rss", "import"] | None = None
     user_id: str | None = Field(default=None, alias="userId")
-    tagging_status: Literal["success", "failure", "pending"] | None = Field(
-        default=None, alias="taggingStatus"
-    )
+    tagging_status: Literal["success", "failure", "pending"] | None = Field(default=None, alias="taggingStatus")
     summarization_status: Literal["success", "failure", "pending"] | None = Field(
         default=None, alias="summarizationStatus"
     )
@@ -186,7 +182,7 @@ class Bookmark(KarakeepBaseModel):
     note: str | None = None
     summary: str | None = None
     tags: list[TagShort]
-    content: Union[ContentTypeLink, ContentTypeText, ContentTypeAsset, ContentTypeUnknown]
+    content: ContentTypeLink | ContentTypeText | ContentTypeAsset | ContentTypeUnknown
     assets: list[BookmarkAsset]
 
 
