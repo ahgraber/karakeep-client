@@ -83,8 +83,7 @@ Search results whose extracted URL is not a valid URL SHALL be skipped rather th
 
 #### Scenario: Text bookmark with non-URL source_url is skipped
 
-- **GIVEN** search results include a text bookmark whose `source_url` is not a valid URL,
-  followed by a link bookmark whose URL matches the lookup target
+- **GIVEN** search results include a text bookmark whose `source_url` is not a valid URL, followed by a link bookmark whose URL matches the lookup target
 - **WHEN** `get_bookmark_id_by_url(url)` is called
 - **THEN** the text bookmark is skipped silently and the matching link bookmark's ID is returned
 

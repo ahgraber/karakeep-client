@@ -7,11 +7,15 @@ from karakeep_client.models import (
     Bookmark,
     BookmarkAsset,
     BookmarkList,
+    BookmarkReadableContent,
+    BookmarkUpdateResponse,
     ContentTypeAsset,
     ContentTypeLink,
     ContentTypeText,
     ContentTypeUnknown,
     Highlight,
+    HighlightWithBookmark,
+    PaginatedHighlights,
     Tag,
     TagShort,
 )
@@ -606,8 +610,8 @@ class TestBookmarkList:
 class TestBookmarkUpdateResponse:
     """Tests for BookmarkUpdateResponse — the PATCH /bookmarks/{id} partial response model."""
 
-    def test_required_fields_only(self):
-        """Minimal PATCH response (no tags/content/assets) validates successfully."""
+    def test_oldest_server_fields_only_defaults_to_none(self):
+        """A PATCH response with only the fields every supported server returns validates; other fields are None."""
         from karakeep_client.models import BookmarkUpdateResponse
 
         data = {
@@ -626,6 +630,9 @@ class TestBookmarkUpdateResponse:
         assert result.title is None
         assert result.note is None
         assert result.summary is None
+        assert result.source is None
+        assert result.embedding_status is None
+        assert result.first_created_at is None
 
     def test_optional_fields_populated(self):
         """Optional fields are accepted when present."""
@@ -695,3 +702,204 @@ class TestBookmarkTagsResponses:
 
         with pytest.raises(ValidationError):
             BookmarkTagsAttachResponse.model_validate({})
+
+
+@pytest.fixture
+def base_bookmark_payload():
+    """Bookmark payload with only the fields that every supported server version returns."""
+    return {
+        "id": "bm1",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "modifiedAt": None,
+        "title": "Example",
+        "archived": False,
+        "favourited": False,
+        "taggingStatus": "success",
+        "tags": [],
+        "content": {"type": "link", "url": "https://example.com"},
+        "assets": [{"id": "a1", "assetType": "screenshot"}],
+    }
+
+
+class TestUpstreamAdditiveFields:
+    """Fields added upstream are parsed when present and default to None when absent."""
+
+    def test_bookmark_without_new_fields_defaults_to_none(self, base_bookmark_payload):
+        # Act
+        bookmark = Bookmark.model_validate(base_bookmark_payload)
+
+        # Assert
+        assert bookmark.embedding_status is None
+        assert bookmark.first_created_at is None
+        assert bookmark.content.preferred_preview is None
+        assert bookmark.content.reader_view_score is None
+        assert bookmark.content.reader_view_status is None
+        assert bookmark.assets[0].size is None
+
+    def test_bookmark_with_new_fields_parses_values(self, base_bookmark_payload):
+        # Arrange
+        payload = {
+            **base_bookmark_payload,
+            "embeddingStatus": "pending",
+            "firstCreatedAt": "2025-12-31T00:00:00Z",
+            "content": {
+                "type": "link",
+                "url": "https://example.com",
+                "preferredPreview": "reader_view",
+                "readerViewScore": 87,
+                "readerViewStatus": "readable",
+            },
+            "assets": [{"id": "a1", "assetType": "screenshot", "size": 2048}],
+        }
+
+        # Act
+        bookmark = Bookmark.model_validate(payload)
+
+        # Assert
+        assert bookmark.embedding_status == "pending"
+        assert bookmark.first_created_at == "2025-12-31T00:00:00Z"
+        assert bookmark.content.preferred_preview == "reader_view"
+        assert bookmark.content.reader_view_score == 87
+        assert bookmark.content.reader_view_status == "readable"
+        assert bookmark.assets[0].size == 2048
+
+    @pytest.mark.parametrize("score", [0, 100])
+    def test_content_link_reader_view_score_at_limits_accepted(self, score):
+        # Act
+        content = ContentTypeLink.model_validate({"url": "https://example.com", "readerViewScore": score})
+
+        # Assert
+        assert content.reader_view_score == score
+
+    @pytest.mark.parametrize("score", [-1, 101])
+    def test_content_link_reader_view_score_out_of_range_raises(self, score):
+        # Act & Assert
+        with pytest.raises(ValidationError):
+            ContentTypeLink.model_validate({"url": "https://example.com", "readerViewScore": score})
+
+    def test_content_link_invalid_reader_view_status_raises(self):
+        # Act & Assert
+        with pytest.raises(ValidationError):
+            ContentTypeLink.model_validate({"url": "https://example.com", "readerViewStatus": "maybe"})
+
+    def test_update_response_with_embedding_status_parses_value(self):
+        # Arrange
+        payload = {
+            "id": "bm1",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "modifiedAt": None,
+            "archived": False,
+            "favourited": False,
+            "embeddingStatus": "success",
+            "firstCreatedAt": "2026-01-01T00:00:00Z",
+        }
+
+        # Act
+        result = BookmarkUpdateResponse.model_validate(payload)
+
+        # Assert
+        assert result.embedding_status == "success"
+        assert result.first_created_at == "2026-01-01T00:00:00Z"
+
+
+@pytest.fixture
+def highlight_payload():
+    """Highlight payload including the prefix/suffix context fields."""
+    return {
+        "bookmarkId": "bm1",
+        "startOffset": 10,
+        "endOffset": 20,
+        "color": "green",
+        "text": "highlighted",
+        "prefix": "text before ",
+        "suffix": " text after",
+        "note": None,
+        "id": "hl1",
+        "userId": "u1",
+        "createdAt": "2026-01-01T00:00:00Z",
+    }
+
+
+class TestHighlightContext:
+    """Highlight prefix/suffix and the bookmark summary in highlight listings."""
+
+    def test_highlight_prefix_suffix_parsed(self, highlight_payload):
+        # Act
+        highlight = Highlight.model_validate(highlight_payload)
+
+        # Assert
+        assert highlight.prefix == "text before "
+        assert highlight.suffix == " text after"
+
+    def test_highlight_with_bookmark_parses_bookmark_ref(self, highlight_payload):
+        """A listing item with a bookmark summary is a Highlight that exposes the summary."""
+        # Arrange
+        item = {**highlight_payload, "bookmark": {"title": "Example", "url": None}}
+
+        # Act
+        page = PaginatedHighlights.model_validate({"highlights": [item], "nextCursor": None})
+
+        # Assert
+        highlight = page.highlights[0]
+        assert isinstance(highlight, Highlight)
+        assert highlight.bookmark is not None
+        assert highlight.bookmark.title == "Example"
+        assert highlight.bookmark.url is None
+
+    def test_paginated_highlights_item_without_upstream_additions_defaults_to_none(self, highlight_payload):
+        """A listing item without prefix, suffix, or bookmark validates with those attributes set to None."""
+        # Arrange
+        item = {k: v for k, v in highlight_payload.items() if k not in {"prefix", "suffix"}}
+
+        # Act
+        page = PaginatedHighlights.model_validate({"highlights": [item], "nextCursor": None})
+
+        # Assert
+        highlight = page.highlights[0]
+        assert isinstance(highlight, HighlightWithBookmark)
+        assert highlight.prefix is None
+        assert highlight.suffix is None
+        assert highlight.bookmark is None
+
+
+class TestBookmarkReadableContent:
+    """BookmarkReadableContent model for GET /bookmarks/{bookmarkId}/content."""
+
+    @pytest.fixture
+    def payload(self):
+        return {
+            "bookmarkId": "bm1",
+            "bookmarkType": "text",
+            "format": "text",
+            "content": "plain text",
+            "contentVersion": "v1",
+            "range": {"start": 0, "end": 10, "total": 10},
+            "nextCursor": None,
+            "truncated": False,
+        }
+
+    def test_readable_content_valid_payload_parses(self, payload):
+        # Act
+        result = BookmarkReadableContent.model_validate(payload)
+
+        # Assert
+        assert result.bookmark_type == "text"
+        assert result.format == "text"
+        assert (result.range.start, result.range.end, result.range.total) == (0, 10, 10)
+        assert result.next_cursor is None
+
+    @pytest.mark.parametrize("missing", ["contentVersion", "range", "nextCursor", "truncated"])
+    def test_readable_content_missing_required_field_raises(self, payload, missing):
+        # Arrange
+        del payload[missing]
+
+        # Act & Assert
+        with pytest.raises(ValidationError):
+            BookmarkReadableContent.model_validate(payload)
+
+    def test_readable_content_alias_roundtrip(self, payload):
+        # Act
+        dumped = BookmarkReadableContent.model_validate(payload).model_dump(by_alias=True)
+
+        # Assert
+        assert dumped == payload

@@ -20,6 +20,7 @@ from .models import (
     Asset,
     Bookmark,
     BookmarkAsset,
+    BookmarkReadableContent,
     BookmarkTagsAttachResponse,
     BookmarkTagsDetachResponse,
     BookmarkUpdateResponse,
@@ -392,6 +393,54 @@ class KarakeepClient:
             logger.exception("Failed to validate Bookmark response. Raw response: %s", response_data)
             raise
 
+    async def get_bookmark_content(
+        self,
+        bookmark_id: str,
+        content_format: Literal["markdown", "text"] | None = None,
+        max_chars: int | None = None,
+        cursor: str | None = None,
+    ) -> BookmarkReadableContent:
+        """Get one chunk of a bookmark's readable content. Corresponds to GET /bookmarks/{bookmarkId}/content.
+
+        Link bookmarks are rendered from their extracted HTML. Text and asset bookmarks use
+        their stored or extracted text. To read the full content, call again with the
+        returned `next_cursor` until it is None.
+
+        Args:
+            bookmark_id: The ID of the bookmark.
+            content_format: "markdown" or "text" (optional). When omitted, the server uses the
+                cursor's format if a cursor is given, and "markdown" otherwise.
+            max_chars: Maximum number of Unicode characters in the chunk (optional, 1 to 50000;
+                the server defaults to 12000). The chunk can end earlier at a paragraph or
+                line boundary.
+            cursor: The `next_cursor` value from a previous response (optional).
+
+        Returns:
+            BookmarkReadableContent: The content chunk, its character range, and the next cursor.
+
+        Raises:
+            ValueError: If max_chars is outside 1 to 50000.
+            APIError: If the API request fails (e.g., 400 for a malformed or mismatched cursor,
+                409 if the bookmark content changed after the cursor was issued, 404 if the
+                bookmark does not exist or the server does not have this endpoint).
+        """
+        if max_chars is not None and not 1 <= max_chars <= 50000:
+            raise ValueError("max_chars must be between 1 and 50000")
+
+        endpoint = f"bookmarks/{bookmark_id}/content"
+        params = {
+            "format": content_format,
+            "maxChars": max_chars,
+            "cursor": cursor,
+        }
+        response_data = await self._call("GET", endpoint, params=params)
+
+        try:
+            return BookmarkReadableContent.model_validate(response_data)
+        except Exception:
+            logger.exception("Failed to validate BookmarkReadableContent response. Raw response: %s", response_data)
+            raise
+
     async def search_bookmarks(
         self,
         q: str,  # Search query is required
@@ -399,6 +448,7 @@ class KarakeepClient:
         limit: int | None = None,
         cursor: str | None = None,
         include_content: bool = True,
+        search_mode: Literal["fts", "semantic", "hybrid"] | None = None,
     ) -> PaginatedBookmarks:
         """Search for bookmarks. Corresponds to GET /bookmarks/search.
 
@@ -409,6 +459,13 @@ class KarakeepClient:
             cursor: Pagination cursor for fetching the next page (optional).
             include_content: If set to true, bookmark's content will be included (default: True).
                 Note: API default flipped to False in Karakeep v0.32; client preserves the prior behavior.
+            search_mode: Search strategy (optional; the server defaults to "fts").
+                "fts" is full-text search, "semantic" uses bookmark embeddings, and "hybrid"
+                combines both. The server supports only relevance sorting for "semantic" and
+                "hybrid", and "semantic" can return fewer results than `limit`.
+                Omitted from the request when None, so servers without this parameter
+                receive an unchanged request. Servers older than Karakeep v0.33.1 ignore this
+                parameter without an error and return full-text results.
 
         Returns:
             PaginatedBookmarks: Paginated list of bookmarks matching the search query.
@@ -426,6 +483,7 @@ class KarakeepClient:
             "limit": limit,
             "cursor": cursor,
             "includeContent": include_content,
+            "searchMode": search_mode,
         }
 
         response_data = await self._call("GET", "bookmarks/search", params=params)

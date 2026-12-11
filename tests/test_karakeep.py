@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, mock_open, patch
 from hypothesis import assume, given, settings, strategies as st
 import pytest
 
+import httpx2
+
 from karakeep_client.karakeep import APIError, AuthenticationError, KarakeepClient
 
 
@@ -186,7 +188,14 @@ async def test_search_bookmarks_success(client: KarakeepClient, sample_paginated
     mock_call.assert_called_once_with(
         "GET",
         "bookmarks/search",
-        params={"q": query, "sortOrder": None, "limit": None, "cursor": None, "includeContent": True},
+        params={
+            "q": query,
+            "sortOrder": None,
+            "limit": None,
+            "cursor": None,
+            "includeContent": True,
+            "searchMode": None,
+        },
     )
 
 
@@ -197,7 +206,12 @@ async def test_search_bookmarks_with_all_parameters(client: KarakeepClient, samp
     with patch.object(client, "_call", return_value=sample_paginated_response) as mock_call:
         # Act
         await client.search_bookmarks(
-            q="python", sort_order="relevance", limit=25, cursor="search_cursor", include_content=False
+            q="python",
+            sort_order="relevance",
+            limit=25,
+            cursor="search_cursor",
+            include_content=False,
+            search_mode="hybrid",
         )
 
     # Assert
@@ -210,6 +224,7 @@ async def test_search_bookmarks_with_all_parameters(client: KarakeepClient, samp
             "limit": 25,
             "cursor": "search_cursor",
             "includeContent": False,
+            "searchMode": "hybrid",
         },
     )
 
@@ -220,6 +235,146 @@ async def test_search_bookmarks_limit_validation(client: KarakeepClient):
     # Arrange & Act & Assert
     with pytest.raises(ValueError, match="Maximum limit is 100"):
         await client.search_bookmarks("query", limit=101)
+
+
+@pytest.mark.asyncio
+async def test_search_bookmarks_default_mode_omits_search_mode_from_request(
+    client: KarakeepClient, sample_paginated_response
+):
+    """Without search_mode, the HTTP request carries no searchMode param, so older servers see no change."""
+    # Arrange
+    response = AsyncMock()
+    response.status_code = 200
+    response.json = lambda: sample_paginated_response
+    response.raise_for_status = lambda: None
+    http_client = AsyncMock()
+    http_client.request = AsyncMock(return_value=response)
+    client._client = http_client
+
+    # Act
+    await client.search_bookmarks("python")
+
+    # Assert
+    sent_params = http_client.request.call_args.kwargs["params"]
+    assert "searchMode" not in sent_params
+
+
+@pytest.fixture
+def sample_readable_content():
+    """Readable content chunk matching the BookmarkReadableContent schema."""
+    return {
+        "bookmarkId": "bookmark1",
+        "bookmarkType": "link",
+        "format": "markdown",
+        "content": "# Title\n\nFirst paragraph.",
+        "contentVersion": "abc123",
+        "range": {"start": 0, "end": 25, "total": 80},
+        "nextCursor": "cursor-2",
+        "truncated": True,
+    }
+
+
+class TestGetBookmarkContent:
+    """Tests for get_bookmark_content (GET /bookmarks/{bookmarkId}/content)."""
+
+    @pytest.mark.asyncio
+    async def test_get_bookmark_content_defaults_returns_chunk(self, client: KarakeepClient, sample_readable_content):
+        # Arrange
+        with patch.object(client, "_call", return_value=sample_readable_content) as mock_call:
+            # Act
+            result = await client.get_bookmark_content("bookmark1")
+
+        # Assert
+        assert result.bookmark_id == "bookmark1"
+        assert result.content.startswith("# Title")
+        assert result.range.total == 80
+        assert result.next_cursor == "cursor-2"
+        assert result.truncated is True
+        mock_call.assert_called_once_with(
+            "GET",
+            "bookmarks/bookmark1/content",
+            params={"format": None, "maxChars": None, "cursor": None},
+        )
+
+    @pytest.mark.asyncio
+    async def test_get_bookmark_content_all_params_maps_to_camel_case(
+        self, client: KarakeepClient, sample_readable_content
+    ):
+        # Arrange
+        with patch.object(client, "_call", return_value=sample_readable_content) as mock_call:
+            # Act
+            await client.get_bookmark_content("bookmark1", content_format="text", max_chars=500, cursor="cursor-1")
+
+        # Assert
+        mock_call.assert_called_once_with(
+            "GET",
+            "bookmarks/bookmark1/content",
+            params={"format": "text", "maxChars": 500, "cursor": "cursor-1"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_get_bookmark_content_last_chunk_has_no_cursor(
+        self, client: KarakeepClient, sample_readable_content
+    ):
+        # Arrange
+        last_chunk = {**sample_readable_content, "nextCursor": None, "truncated": False}
+        with patch.object(client, "_call", return_value=last_chunk):
+            # Act
+            result = await client.get_bookmark_content("bookmark1", cursor="cursor-2")
+
+        # Assert
+        assert result.next_cursor is None
+        assert result.truncated is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("max_chars", [0, -1, 50001])
+    async def test_get_bookmark_content_max_chars_out_of_range_raises(self, client: KarakeepClient, max_chars: int):
+        # Arrange, Act & Assert
+        with (
+            patch.object(client, "_call") as mock_call,
+            pytest.raises(ValueError, match="max_chars must be between 1 and 50000"),
+        ):
+            await client.get_bookmark_content("bookmark1", max_chars=max_chars)
+
+        mock_call.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("max_chars", [1, 50000])
+    async def test_get_bookmark_content_max_chars_boundaries_accepted(
+        self, client: KarakeepClient, sample_readable_content, max_chars: int
+    ):
+        # Arrange
+        with patch.object(client, "_call", return_value=sample_readable_content) as mock_call:
+            # Act
+            await client.get_bookmark_content("bookmark1", max_chars=max_chars)
+
+        # Assert
+        assert mock_call.call_args.kwargs["params"]["maxChars"] == max_chars
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("status_code", "code"),
+        [(400, "BAD_REQUEST"), (404, "NOT_FOUND"), (409, "CONFLICT")],
+    )
+    async def test_get_bookmark_content_http_error_raises_api_error(
+        self, client: KarakeepClient, status_code: int, code: str
+    ):
+        """HTTP errors from the server reach the caller as APIError carrying the status code."""
+        # Arrange
+        requested_paths: list[str] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            requested_paths.append(request.url.path)
+            return httpx2.Response(status_code, json={"code": code, "message": "error"})
+
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as http_client:
+            client._client = http_client
+
+            # Act & Assert
+            with pytest.raises(APIError, match=f"HTTP {status_code}"):
+                await client.get_bookmark_content("bm-42", cursor="stale-cursor")
+
+        assert requested_paths == ["/api/v1/bookmarks/bm-42/content"]
 
 
 @pytest.mark.asyncio

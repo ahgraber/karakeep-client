@@ -71,6 +71,13 @@ class ContentTypeLink(KarakeepBaseModel):
     publisher: str | None = None
     date_published: str | None = Field(default=None, alias="datePublished")
     date_modified: str | None = Field(default=None, alias="dateModified")
+    preferred_preview: Literal["reader_view", "screenshot", "overview"] | None = Field(
+        default=None, alias="preferredPreview"
+    )
+    reader_view_score: int | None = Field(default=None, alias="readerViewScore", ge=0, le=100)
+    reader_view_status: Literal["readable", "not_readable", "uncertain", "unavailable"] | None = Field(
+        default=None, alias="readerViewStatus"
+    )
 
 
 class ContentTypeUnknown(KarakeepBaseModel):
@@ -118,6 +125,7 @@ class BookmarkAsset(KarakeepBaseModel):
         "unknown",
     ] = Field(alias="assetType")
     file_name: str | None = Field(default=None, alias="fileName")
+    size: float | None = None
 
 
 class Asset(KarakeepBaseModel):
@@ -148,6 +156,8 @@ class BookmarkUpdateResponse(KarakeepBaseModel):
     summarization_status: Literal["success", "failure", "pending"] | None = Field(
         default=None, alias="summarizationStatus"
     )
+    embedding_status: Literal["success", "failure", "pending"] | None = Field(default=None, alias="embeddingStatus")
+    first_created_at: str | None = Field(default=None, alias="firstCreatedAt")
     note: str | None = None
     summary: str | None = None
 
@@ -179,6 +189,8 @@ class Bookmark(KarakeepBaseModel):
     summarization_status: Literal["success", "failure", "pending"] | None = Field(
         default=None, alias="summarizationStatus"
     )
+    embedding_status: Literal["success", "failure", "pending"] | None = Field(default=None, alias="embeddingStatus")
+    first_created_at: str | None = Field(default=None, alias="firstCreatedAt")
     note: str | None = None
     summary: str | None = None
     tags: list[TagShort]
@@ -201,17 +213,60 @@ class Highlight(KarakeepBaseModel):
     end_offset: float = Field(alias="endOffset")
     color: Literal["yellow", "red", "green", "blue"] = "yellow"
     text: str | None = None
+    prefix: str | None = None
+    suffix: str | None = None
     note: str | None = None
     id: str
     user_id: str = Field(alias="userId")
     created_at: str = Field(alias="createdAt")
 
 
+class HighlightBookmarkRef(KarakeepBaseModel):
+    """Title and URL of the bookmark that a highlight belongs to."""
+
+    title: str | None = None
+    url: str | None = None
+
+
+class HighlightWithBookmark(Highlight):
+    """Highlight with a summary of its parent bookmark, as returned in highlight listings.
+
+    `bookmark` defaults to None so that listings from servers that omit it still validate.
+    """
+
+    bookmark: HighlightBookmarkRef | None = None
+
+
 class PaginatedHighlights(KarakeepBaseModel):
     """Cursor-paginated highlight response."""
 
-    highlights: list[Highlight]
+    highlights: list[HighlightWithBookmark]
     next_cursor: str | None = Field(alias="nextCursor")
+
+
+class ReadableContentRange(KarakeepBaseModel):
+    """Character range of a readable-content chunk, in Unicode characters."""
+
+    start: int
+    end: int
+    total: int
+
+
+class BookmarkReadableContent(KarakeepBaseModel):
+    """One chunk of a bookmark's readable content from GET /bookmarks/{bookmarkId}/content.
+
+    Pass `next_cursor` back to the endpoint to read the next chunk. `next_cursor` is None
+    when the chunk is the last one.
+    """
+
+    bookmark_id: str = Field(alias="bookmarkId")
+    bookmark_type: Literal["link", "text", "asset"] = Field(alias="bookmarkType")
+    format: Literal["markdown", "text"]
+    content: str
+    content_version: str = Field(alias="contentVersion")
+    range: ReadableContentRange
+    next_cursor: str | None = Field(alias="nextCursor")
+    truncated: bool
 
 
 class BookmarkList(KarakeepBaseModel):

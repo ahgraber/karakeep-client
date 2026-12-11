@@ -17,7 +17,8 @@ This package provides an async client to interact with Karakeep programmatically
 
 - get_bookmarks_paged: fetch a single page of bookmarks (supports pagination via cursor)
 - get_bookmark: fetch a specific bookmark by id
-- search_bookmarks: search bookmarks with query, pagination and sorting
+- get_bookmark_content: read a bookmark's content as markdown or text, one chunk at a time (cursor-based)
+- search_bookmarks: search bookmarks with query, pagination, sorting, and full-text, semantic, or hybrid mode
 - create_bookmark / update_bookmark / delete_bookmark
 - upload_new_asset / get_asset
 - add_bookmark_tags / delete_bookmark_tags
