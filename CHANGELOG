@@ -1,5 +1,14 @@
 # Changelog
 
+## `v0.6.0` — [2026-12-11]
+
+- docs(specs): sync and archive upstream API v0.36 alignment [e037a55]
+- feat(client): align with Karakeep API v0.36 [53c337d]
+- refactor: resolve findings from the expanded ruff rule set [149a50e]
+- docs(specs): propose upstream API v0.36 alignment and add north star [4c0559a]
+- ci: add renovate GitHub Action workflow and update configs from repo-template [05c440f]
+- Chore/deps upgrade 2026 10 29 (#4) [0057dfe]
+
 ## `v0.5.0` — [2026-09-18]
 
 - refactor(client)!: use httpx2 instead of httpx [606c26e]
